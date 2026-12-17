@@ -29,9 +29,7 @@ a{color:#fff;background:#00695d;margin-top:20px}a:hover{background:#00574e}butto
 <section><h1>Total pembayaran</h1><div id="money">Rp1.000</div><div id="tag" role="status">Memeriksa akses</div></section>
 <section>
 <div class="row"><span>Metode</span><b>Ayolinx QRIS</b></div><div class="row"><span>Nomor pesanan</span><b>DK-QR-171226-02</b></div>
-<div class="row" id="until" hidden><span>Berlaku sampai</span><b id="expiry"></b></div>
 <p id="info" aria-live="polite">Buka tautan khusus dari Digikref untuk memeriksa tagihan.</p>
-<a hidden id="pay" target="_blank" rel="noopener noreferrer">Buka QRIS di Ayolinx ↗</a>
 <button hidden id="again" type="button">Periksa status</button>
 </section></article>
 <footer><span>Digikref Payment Hub</span><span id="time">Pembayaran via Ayolinx</span></footer>
@@ -44,30 +42,21 @@ const eligible=/^[A-Za-z0-9_-]{24}$/.test(code) && top===self;
 const view={
  locked:['Akses terbatas','Gunakan tautan uji Ayolinx QRIS yang terbaru.'],
  waiting:['Menunggu tagihan','Jalankan tes ALTO dari PC yang terdaftar. Halaman ini akan menampilkan tombol pembayaran setelah tagihan siap.'],
- pending:['Menunggu pembayaran','Periksa nama merchant dan nominal sebelum membayar. Setelah membayar, kembali ke sini untuk melihat konfirmasi.'],
+ verifying:['Menunggu konfirmasi Ayolinx','Pembayaran sudah dilaporkan. Jangan bayar lagi. Status akan diperbarui setelah Payment Hub memverifikasi notifikasi Ayolinx.'],
  paid:['Lunas','Pembayaran Rp1.000 sudah dikonfirmasi oleh Ayolinx. Tidak perlu membayar lagi.'],
  expired:['Tagihan kedaluwarsa','Waktu pembayaran sudah berakhir. Jika saldo terpotong, periksa status sebelum mencoba lagi.'],
  failed:['Pembayaran gagal','Ayolinx melaporkan pembayaran gagal. Periksa riwayat transaksi sebelum mencoba lagi.'],
  closed:['Sesi uji berakhir','Tautan uji ini sudah tidak aktif.'],
  offline:['Status belum tersedia','Tidak dapat memeriksa Payment Hub. Jika sudah membayar, tunggu konfirmasi dan jangan bayar ulang.']
 };
-let timer,expiryTimer,busy=false,checks=0;
+let timer,busy=false,checks=0;
 function render(state,data={}){
- clearTimeout(timer);clearTimeout(expiryTimer);
- const end=Date.parse(data.expiresAt);
- if(state==='pending'&&(!Number.isFinite(end)||!/^https:\/\/[a-z0-9-]+\.ayolinx\.id\/[A-Za-z0-9_-]{1,128}(?:[.][A-Za-z0-9_-]{1,255})?$/.test(data.url)))state='offline';
- if(state==='pending'&&end<=Date.now())state='expired';
+ clearTimeout(timer);
  const done=['closed','locked','paid'].includes(state);
  document.body.className=state==='paid'?'paid':['closed','failed','expired','offline'].includes(state)?'stop':'';
  el('tag').textContent=view[state][0];el('info').textContent=view[state][1];
- el('pay').hidden=el('until').hidden=state!=='pending';el('pay').removeAttribute('href');
- if(state==='pending'){
-   el('pay').href=data.url;
-   el('expiry').textContent=new Date(end).toLocaleTimeString('id-ID',{timeZone:'Asia/Jakarta',hour:'2-digit',minute:'2-digit'})+' WIB';
-   expiryTimer=setTimeout(()=>render('expired'),Math.min(3600000,end-Date.now()+50));
- }
  el('again').hidden=done;
- if(!done&&checks<300&&!document.hidden)timer=setTimeout(check,state==='pending'?6500:12000);
+ if(!done&&checks<300&&!document.hidden)timer=setTimeout(check,state==='verifying'?8000:12000);
 }
 async function check(){
  if(busy||!eligible||el('tag').textContent==='Lunas')return;
@@ -79,7 +68,8 @@ async function check(){
   if(!r.ok)throw Error();
   const data=await r.json();
   if(!['pending','paid','failed','expired','waiting'].includes(data.state)||data.rupiah!==1000)throw Error();
-  render(data.state,data);
+  // Checkout for this one-off order is closed. Only a verified callback can display Lunas.
+  render(['pending','expired'].includes(data.state)?'verifying':data.state,data);
   el('time').textContent='Dicek '+new Date().toLocaleTimeString('id-ID',{timeZone:'Asia/Jakarta'})+' WIB';
  }catch{render('offline')}finally{busy=false;el('again').disabled=false}
 }
