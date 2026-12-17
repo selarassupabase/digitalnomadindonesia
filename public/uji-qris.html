@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex,nofollow,noarchive"><meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src https://rxjpncuvcjvyzyelgtpe.supabase.co; base-uri 'none'; form-action 'none'">
+<title>Pembayaran QRIS · Digikref</title>
+<style>
+*{box-sizing:border-box}body{margin:0;min-height:100vh;background:#f2f6f5;color:#142e32;font:15px/1.5 system-ui,sans-serif}
+main{width:min(100% - 32px,482px);margin:auto;padding:clamp(26px,7vh,78px) 0 32px}
+header,.row,footer{display:flex;align-items:center;justify-content:space-between;gap:12px}
+header{margin:0 4px 24px}strong{display:flex;align-items:center;gap:9px;font-size:22px;letter-spacing:-1px}
+svg{display:block}small,footer,p{color:#516869}header small{font-size:12px;border:1px solid #b6cac4;border-radius:6px;padding:3px 8px}
+article{background:white;border-radius:22px;box-shadow:0 14px 56px #19413d0c;border:1px solid #d9e6e1;overflow:hidden}
+section{padding:clamp(20px,6vw,32px)}section+section{border-top:1px dashed #cbdad5}h1{font-size:14px;font-weight:550;margin:0;color:#59706f}
+#money{font-size:clamp(38px,11vw,51px);font-weight:690;letter-spacing:-2.4px;line-height:1.2;margin:6px 0 20px;font-variant-numeric:tabular-nums}
+#tag{display:inline-flex;gap:8px;align-items:center;color:#865211;background:#fff4da;border-radius:30px;padding:5px 12px;font-size:13px;font-weight:650}
+#tag:before{content:"";width:7px;height:7px;background:currentColor;border-radius:50%}
+.paid #tag{color:#00664d;background:#dcf8eb}.stop #tag{color:#993c2d;background:#ffede8}
+.row{font-size:14px;margin-bottom:12px;flex-wrap:wrap}.row span{color:#5b7372}b{font-weight:600}p{font-size:14px;margin:20px 0 0}
+a,button{display:block;text-align:center;width:100%;padding:14px;border-radius:11px;border:0;font:inherit;font-weight:650;text-decoration:none;cursor:pointer}
+a{color:#fff;background:#00695d;margin-top:20px}a:hover{background:#00574e}button{margin-top:14px;color:#00695d;background:#ecf6f3}button:disabled{opacity:.65}
+[hidden]{display:none!important}footer{font-size:12px;margin:20px 4px;flex-wrap:wrap}
+</style>
+</head>
+<body><main>
+<header><strong><svg width="32" height="32" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="9" fill="#00695d"/><path d="M9 7h6a9 9 0 0 1 0 18H9v-5h6a4 4 0 0 0 0-8H9z" fill="white"/><circle cx="11" cy="16" r="2" fill="#80ebc0"/></svg>Digikref</strong><small>Uji transaksi nyata</small></header>
+<article>
+<section><h1>Total pembayaran</h1><div id="money">Rp1.000</div><div id="tag" role="status">Memeriksa akses</div></section>
+<section>
+<div class="row"><span>Metode</span><b>QRIS</b></div><div class="row"><span>Nomor pesanan</span><b>DK-QR-171226-01</b></div>
+<div class="row" id="until" hidden><span>Berlaku sampai</span><b id="expiry"></b></div>
+<p id="info" aria-live="polite">Buka tautan khusus dari Digikref untuk memeriksa tagihan.</p>
+<a hidden id="pay" target="_blank" rel="noopener noreferrer">Buka QRIS di Ayolinx ↗</a>
+<button hidden id="again" type="button">Periksa status</button>
+</section></article>
+<footer><span>Digikref Payment Hub</span><span id="time">Pembayaran via Ayolinx</span></footer>
+</main>
+<script>
+'use strict';
+const el=id=>document.getElementById(id);
+const code=location.hash.slice(1);
+const eligible=/^[A-Za-z0-9_-]{24}$/.test(code) && top===self;
+const view={
+ locked:['Akses terbatas','Buka tautan lengkap yang diberikan untuk pengujian ini.'],
+ waiting:['Menunggu tagihan','Jalankan uji Rp1.000 di PC yang didaftarkan. Halaman ini akan menampilkan tombol pembayaran setelah tagihan siap.'],
+ pending:['Menunggu pembayaran','Periksa nama merchant dan nominal sebelum membayar. Setelah membayar, kembali ke sini untuk melihat konfirmasi.'],
+ paid:['Lunas','Pembayaran Rp1.000 sudah dikonfirmasi oleh Ayolinx. Tidak perlu membayar lagi.'],
+ expired:['Tagihan kedaluwarsa','Waktu pembayaran sudah berakhir. Jika saldo terpotong, periksa status sebelum mencoba lagi.'],
+ failed:['Pembayaran gagal','Ayolinx melaporkan pembayaran gagal. Periksa riwayat transaksi sebelum mencoba lagi.'],
+ closed:['Sesi uji berakhir','Tautan uji ini sudah tidak aktif.'],
+ offline:['Status belum tersedia','Tidak dapat memeriksa Payment Hub. Jika sudah membayar, tunggu konfirmasi dan jangan bayar ulang.']
+};
+let timer,expiryTimer,busy=false,checks=0;
+function render(state,data={}){
+ clearTimeout(timer);clearTimeout(expiryTimer);
+ const end=Date.parse(data.expiresAt);
+ if(state==='pending'&&(!Number.isFinite(end)||!/^https:\/\/[a-z0-9-]+\.ayolinx\.id\/[A-Za-z0-9_-]{1,128}$/.test(data.url)))state='offline';
+ if(state==='pending'&&end<=Date.now())state='expired';
+ const done=['closed','locked','paid'].includes(state);
+ document.body.className=state==='paid'?'paid':['closed','failed','expired','offline'].includes(state)?'stop':'';
+ el('tag').textContent=view[state][0];el('info').textContent=view[state][1];
+ el('pay').hidden=el('until').hidden=state!=='pending';el('pay').removeAttribute('href');
+ if(state==='pending'){
+   el('pay').href=data.url;
+   el('expiry').textContent=new Date(end).toLocaleTimeString('id-ID',{timeZone:'Asia/Jakarta',hour:'2-digit',minute:'2-digit'})+' WIB';
+   expiryTimer=setTimeout(()=>render('expired'),Math.min(3600000,end-Date.now()+50));
+ }
+ el('again').hidden=done;
+ if(!done&&checks<300&&!document.hidden)timer=setTimeout(check,state==='pending'?6500:12000);
+}
+async function check(){
+ if(busy||!eligible||el('tag').textContent==='Lunas')return;
+ busy=true;el('again').disabled=true;checks++;
+ try{
+  const r=await fetch('https://rxjpncuvcjvyzyelgtpe.supabase.co/functions/v1/digikref-qris-test',{method:'POST',redirect:'error',cache:'no-store',credentials:'omit',headers:{'Content-Type':'text/plain'},body:code,signal:AbortSignal.timeout(9000)});
+  if(r.status===403)return render('locked');
+  if(r.status===410)return render('closed');
+  if(!r.ok)throw Error();
+  const data=await r.json();
+  if(!['pending','paid','failed','expired','waiting'].includes(data.state)||data.rupiah!==1000)throw Error();
+  render(data.state,data);
+  el('time').textContent='Dicek '+new Date().toLocaleTimeString('id-ID',{timeZone:'Asia/Jakarta'})+' WIB';
+ }catch{render('offline')}finally{busy=false;el('again').disabled=false}
+}
+el('again').onclick=check;
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&eligible)check()});
+if(eligible)check();else render('locked');
+</script></body></html>
