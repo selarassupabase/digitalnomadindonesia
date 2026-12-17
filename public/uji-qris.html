@@ -55,7 +55,7 @@ let timer,expiryTimer,busy=false,checks=0;
 function render(state,data={}){
  clearTimeout(timer);clearTimeout(expiryTimer);
  const end=Date.parse(data.expiresAt);
- if(state==='pending'&&(!Number.isFinite(end)||!/^https:\/\/[a-z0-9-]+\.ayolinx\.id\/[A-Za-z0-9_-]{1,128}$/.test(data.url)))state='offline';
+ if(state==='pending'&&(!Number.isFinite(end)||!/^https:\/\/[a-z0-9-]+\.ayolinx\.id\/[A-Za-z0-9_-]{1,128}(?:[.][A-Za-z0-9_-]{1,256})?$/.test(data.url)))state='offline';
  if(state==='pending'&&end<=Date.now())state='expired';
  const done=['closed','locked','paid'].includes(state);
  document.body.className=state==='paid'?'paid':['closed','failed','expired','offline'].includes(state)?'stop':'';
